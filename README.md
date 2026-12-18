@@ -78,8 +78,10 @@ ruído), com a **versão da tela na 4.0**.
    # python -m http.server 8000
    # depois abra http://localhost:8000/skyloong-ui.html
    ```
-   > Dica: o servidor escuta em `0.0.0.0`, então dá pra abrir do **celular** na mesma rede:
-   > `http://<ip-do-pc>:8000/skyloong-ui.html`.
+    > 🔒 **Segurança:** por padrão o servidor escuta só em `127.0.0.1` (este PC), só serve a página
+    > do console, e o proxy `/dev/` aceita apenas IPs privados da LAN. Para abrir do **celular**,
+    > defina `HOST=0.0.0.0` antes de iniciar — mas isso expõe a API (sem autenticação) a toda a
+    > rede; use apenas em redes confiáveis.
 4. No topo da página, ajuste o **IP** do teclado se necessário e clique em **Conectar**.
 
 > ### Por que não abrir o arquivo direto (`file://`)?

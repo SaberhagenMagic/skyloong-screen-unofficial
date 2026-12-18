@@ -27,7 +27,7 @@ where python >nul 2>nul && ( python "%~dp0server.py" & goto :end )
 
 REM Sem Python: cai para servidor estatico simples (sem banco; usa cache do navegador).
 echo  Python nao encontrado: rodando sem banco SQLite (thumbnails ficam so no navegador).
-where npx    >nul 2>nul && ( npx --yes http-server -p %PORT% & goto :end )
+where npx    >nul 2>nul && ( npx --yes http-server@14.1.1 -a 127.0.0.1 -p %PORT% & goto :end )
 
 echo  Nenhum servidor encontrado. Instale Python (recomendado) ou Node.js.
 pause

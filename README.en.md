@@ -79,8 +79,10 @@ keyboard, full-size 100%, RGB backlight, PBT keycaps, low-noise hot-swap switche
    # python -m http.server 8000
    # then open http://localhost:8000/skyloong-ui.html
    ```
-   > Tip: the server listens on `0.0.0.0`, so you can open it from your **phone** on the same
-   > network: `http://<pc-ip>:8000/skyloong-ui.html`.
+    > 🔒 **Security:** by default the server listens only on `127.0.0.1` (this PC), serves only the
+    > console page, and the `/dev/` proxy accepts private LAN IPs only. To open it from your
+    > **phone**, set `HOST=0.0.0.0` before starting — but that exposes the (unauthenticated) API to
+    > the whole network; only do it on trusted networks.
 4. At the top of the page, adjust the keyboard's **IP** if needed and click **Connect**.
 
 > ### Why not open the file directly (`file://`)?

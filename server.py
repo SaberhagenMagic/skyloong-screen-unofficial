@@ -28,12 +28,18 @@ import re
 import shutil
 import subprocess
 import threading
+import ipaddress
 import urllib.parse
 import urllib.request
 import urllib.error
 import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+# unico arquivo estatico servido (nao expoe server.py, thumbnails.sqlite, reverse/, etc.)
+STATIC_PAGE = "/skyloong-ui.html"
+STATIC_ALIASES = ("/", "/index.html", STATIC_PAGE)
+MAX_BODY = 32 * 1024 * 1024  # teto p/ corpo de requisicao (upload de video ~ alguns MB)
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1")
 DB_PATH = os.path.join(ROOT, "thumbnails.sqlite")
 SERIAL_PS1 = os.path.join(ROOT, "serial-ctl.ps1")
 _PORT_RE = re.compile(r"^COM\d{1,3}$", re.IGNORECASE)
@@ -72,7 +78,34 @@ def serial_ctl(action, port="COM6", timeout=30):
         return {"ok": False, "error": "saida nao-JSON", "raw": out[:300], "stderr": (p.stderr or "")[:300]}
 # porta: argumento na linha de comando tem prioridade (ex.: python server.py 8011), depois env PORT, senao 8000
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else int(os.environ.get("PORT", "8000"))
+# por seguranca escuta so em loopback; para abrir do celular: set HOST=0.0.0.0 (expoe o servidor na LAN!)
+HOST = os.environ.get("HOST", "127.0.0.1")
 _LOCK = threading.Lock()
+
+
+def _split_host(host):
+    """'192.168.1.5' ou '192.168.1.5:80' -> ip (str) ou None se nao for um IPv4 privado permitido."""
+    h, _, port = (host or "").partition(":")
+    if port and port != "80":
+        return None
+    try:
+        ip = ipaddress.IPv4Address(h)
+    except ValueError:
+        return None
+    if not ip.is_private or ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast:
+        return None
+    return str(ip)
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """O teclado responde 302 -> portal /wifi; so segue se o destino tambem for IP privado permitido."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if _split_host(urllib.parse.urlparse(newurl).netloc) is None:
+            raise urllib.error.HTTPError(newurl, 403, "redirect bloqueado", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_SafeRedirect)
 
 
 def init_db():
@@ -112,23 +145,40 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*a, directory=ROOT, **k)
 
     # ---------- helpers ----------
-    def _cors(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET,PUT,POST,DELETE,OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+    # Sem CORS de proposito: a pagina e servida pela mesma origem deste servidor, entao nao
+    # precisa. Assim outros sites abertos no navegador nao conseguem ler/usar esta API.
+    def _guard(self):
+        """Bloqueia DNS-rebinding (Host) e requisicoes cross-origin (Origin). True = pode seguir."""
+        host = self.headers.get("Host", "")
+        if HOST in ("127.0.0.1", "localhost", "::1"):
+            name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+            if name.lower() not in LOCAL_HOSTS:
+                self._json({"error": "host nao permitido"}, 403)
+                return False
+        origin = self.headers.get("Origin")
+        if origin and urllib.parse.urlparse(origin).netloc != host:
+            self._json({"error": "origem nao permitida"}, 403)
+            return False
+        return True
+
+    def _body_len(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return -1
+        return n if 0 <= n <= MAX_BODY else -1
 
     def _json(self, obj, code=200):
         body = json.dumps(obj).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self._cors()
         self.end_headers()
         self.wfile.write(body)
 
     def _read_json(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        if not n:
+        n = self._body_len()
+        if n <= 0:
             return {}
         try:
             return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
@@ -137,30 +187,33 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     # ---------- verbs ----------
     def do_OPTIONS(self):
+        # sem CORS: nao autoriza nenhum preflight cross-origin
         self.send_response(204)
-        self._cors()
         self.end_headers()
 
     # ---------- proxy para o teclado (evita CORS/preflight: a pagina fala só com este servidor) ----------
     def _proxy(self):
-        # caminho: /dev/<host>/<resto>?<query>  ->  http://<host>/<resto>?<query>
+        # caminho: /dev/<ip-privado>/<resto>?<query>  ->  http://<ip-privado>/<resto>?<query>
         rest = self.path[len("/dev/"):]
         if "/" in rest:
             host, tail = rest.split("/", 1)
             tail = "/" + tail
         else:
             host, tail = rest, "/"
-        if not host:
-            return self._json({"error": "host do device ausente"}, 400)
-        target = "http://" + host + tail
-        n = int(self.headers.get("Content-Length") or 0)
+        ip = _split_host(host)
+        if not ip:
+            return self._json({"error": "host do device invalido (so IPv4 privado da LAN)"}, 400)
+        target = "http://" + ip + tail
+        n = self._body_len()
+        if n < 0:
+            return self._json({"error": "corpo grande demais"}, 413)
         body = self.rfile.read(n) if n else None
         req = urllib.request.Request(target, data=body, method=self.command)
         ct = self.headers.get("Content-Type")
         if ct:
             req.add_header("Content-Type", ct)
         try:
-            with urllib.request.urlopen(req, timeout=20) as r:
+            with _OPENER.open(req, timeout=20) as r:
                 data, code = r.read(), r.getcode()
                 rct = r.headers.get("Content-Type", "application/octet-stream")
         except urllib.error.HTTPError as e:
@@ -171,11 +224,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", rct)
         self.send_header("Content-Length", str(len(data)))
-        self._cors()
         self.end_headers()
         self.wfile.write(data)
 
+    def send_head(self):
+        # allowlist: so a pagina do console e servida como estatico
+        if urllib.parse.urlparse(self.path).path not in STATIC_ALIASES:
+            self._json({"error": "nao encontrado"}, 404)
+            return None
+        self.path = STATIC_PAGE
+        return super().send_head()
+
+    def do_HEAD(self):
+        if self._guard():
+            super().do_HEAD()
+
     def do_GET(self):
+        if not self._guard():
+            return
         if self.path.startswith("/dev/"):
             return self._proxy()
         path = urllib.parse.urlparse(self.path).path
@@ -223,6 +289,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self._json({"ok": True})
 
     def do_PUT(self):
+        if not self._guard():
+            return
         if self.path.startswith("/dev/"):
             return self._proxy()
         if urllib.parse.urlparse(self.path).path == "/api/thumb":
@@ -230,6 +298,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self._json({"error": "nao encontrado"}, 404)
 
     def do_POST(self):
+        if not self._guard():
+            return
         if self.path.startswith("/dev/"):
             return self._proxy()
         path = urllib.parse.urlparse(self.path).path
@@ -245,6 +315,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self._json({"error": "nao encontrado"}, 404)
 
     def do_DELETE(self):
+        if not self._guard():
+            return
         if self.path.startswith("/dev/"):
             return self._proxy()
         u = urllib.parse.urlparse(self.path)
@@ -262,13 +334,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 def main():
     init_db()
-    server = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server = http.server.ThreadingHTTPServer((HOST, PORT), Handler)
     print("  SKYLOONG 4.0 Console")
     print("  ----------------------------------------")
     print("  Pasta   : %s" % ROOT)
     print("  Banco   : %s" % DB_PATH)
+    print("  Escuta  : %s:%d" % (HOST, PORT))
     print("  Abra    : http://localhost:%d/skyloong-ui.html" % PORT)
-    print("  (na mesma rede, do celular: http://<ip-do-pc>:%d/skyloong-ui.html)" % PORT)
+    if HOST not in ("127.0.0.1", "localhost", "::1"):
+        print("  AVISO   : servidor exposto na rede (HOST=%s) e sem autenticacao!" % HOST)
     print("  Ctrl+C para parar.")
     try:
         server.serve_forever()

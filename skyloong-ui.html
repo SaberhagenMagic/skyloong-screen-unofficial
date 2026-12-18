@@ -294,7 +294,7 @@ function stopKeepAwake(){ if(keepAwakeTimer){ clearInterval(keepAwakeTimer); kee
 function toast(msg, type='', ms=2600){
   const el = document.createElement('div');
   el.className = 'toast '+type;
-  el.innerHTML = `<span>${msg}</span>`;
+  const sp = document.createElement('span'); sp.textContent = msg; el.appendChild(sp);
   document.getElementById('toasts').appendChild(el);
   setTimeout(()=>{el.style.opacity=0;el.style.transition='.3s';setTimeout(()=>el.remove(),300)}, ms);
 }
