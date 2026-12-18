@@ -390,9 +390,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass  # silencia o log de cada request
 
 
+class QuietServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # navegador que cancela/fecha a conexao (ex.: WinError 10053) nao e erro do servidor
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def main():
     init_db()
-    server = http.server.ThreadingHTTPServer((HOST, PORT), Handler)
+    server = QuietServer((HOST, PORT), Handler)
     print("  SKYLOONG 4.0 Console")
     print("  ----------------------------------------")
     print("  Pasta   : %s" % ROOT)
