@@ -149,10 +149,9 @@ Ocorria ao carregar o motor de conversão de vídeo (ffmpeg.wasm). O `new Worker
 para uma URL do CDN que **redireciona** para outra origem, e o navegador **recusa redirect
 cross-origin em script de worker**.
 
-**Corrigido (parte 1):** o worker do ffmpeg agora é sempre carregado como **`blob:`** — o `fetch()`
-segue o redirect internamente e o `Worker` recebe um blob _same-origin_, sem redirect.
-O console tenta primeiro os arquivos do **próprio teclado** (`/ffmpeg.js` + `/assets/worker-*.js`)
-e, se falhar, cai para o **unpkg com versão fixada**.
+**Corrigido (parte 1):** o ffmpeg agora é servido da **mesma origem** (`/vendor/…`, pelo `server.py`),
+sem CDN e sem redirect — o `Worker` carrega normalmente. Os arquivos são fixados por SHA-256
+(veja [Como a conversão de vídeo funciona](#como-a-conversão-de-vídeo-funciona)).
 
 **Causa raiz (parte 2):** o erro aparece principalmente quando a página é aberta por
 **`file://`**, onde o navegador bloqueia Workers e imports cross‑origin. **Solução:** rode por
@@ -172,7 +171,8 @@ Python repassa ao teclado. Sem o `server.py`, as chamadas vão direto (o `DELETE
 ### As requisições falham / "offline"
 - Confirme o **IP** no topo e que está na **mesma rede**.
 - Abra por **`file://`** ou **`http://`** (nunca `https://`).
-- A conversão de vídeo precisa de **internet** (baixa o core do ffmpeg.wasm do unpkg) — o resto
+- A conversão de vídeo precisa do **ffmpeg.wasm local**: rode `python fetch-vendor.py` uma vez (o
+  `serve.bat` faz isso sozinho na 1ª execução; precisa de internet só nessa hora). Depois tudo
   funciona **só com a rede local**.
 
 ### As miniaturas não aparecem para imagens antigas
@@ -316,10 +316,11 @@ ffmpeg -i input \
   -c:v mpeg1video -b:v 500k -maxrate 800k -an -f mpeg out.mpeg
 ```
 
-- A classe `FFmpeg` (ESM) e o **worker** vêm do **próprio teclado** (`/ffmpeg.js`,
-  `/assets/worker-*.js`); fallback para `unpkg @ffmpeg/ffmpeg@0.12.15`.
-- O **core** (`ffmpeg-core.js` + `.wasm`) vem de `unpkg @ffmpeg/core@0.12.6/dist/esm`.
-- Tudo é carregado via **`blob:`** para evitar bloqueios de worker cross‑origin.
+- A classe `FFmpeg` (ESM), o **worker** e o **core** (`ffmpeg-core.js` + `.wasm`) vêm de **`vendor/`**,
+  servidos pelo `server.py` em `/vendor/…` (mesma origem). Versões fixadas: `@ffmpeg/ffmpeg@0.12.15` e
+  `@ffmpeg/core@0.12.6`. O `fetch-vendor.py` baixa tudo e **confere o SHA-256** de cada arquivo contra o
+  `vendor-manifest.json` (arquivo com hash diferente é descartado); o `server.py` revalida na partida e
+  **só serve** o que bater. A página tem CSP `connect-src 'self'`: nada é carregado de CDN nem do teclado.
 - O resultado (`.mpeg`) é enviado para o teclado via `POST /edit`.
 
 ---
@@ -382,7 +383,9 @@ skyloong/
 ├── skyloong-ui.html      ← o console (a página principal)
 ├── server.py             ← servidor local + API de thumbnails (SQLite) + serial (stdlib)
 ├── serial-ctl.ps1        ← controle da tela pela serial (COM) usado pelo server.py
-├── serve.bat             ← inicia o server.py e abre o navegador (recomendado)
+├── serve.bat             ← baixa/verifica o ffmpeg.wasm, inicia o server.py e abre o navegador (recomendado)
+├── fetch-vendor.py       ← baixa o ffmpeg.wasm para vendor/ conferindo SHA-256
+├── vendor-manifest.json  ← URLs + SHA-256 fixados das dependências de terceiros (vendor/ é ignorado pelo git)
 ├── thumbnails.sqlite     ← banco gerado em runtime (ignorado pelo git)
 ├── README.md             ← este documento (português)
 ├── README.en.md          ← versão em inglês

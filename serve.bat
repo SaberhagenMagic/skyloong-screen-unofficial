@@ -16,6 +16,12 @@ echo  Servindo em: %URL%
 echo  (feche esta janela para parar o servidor)
 echo.
 
+REM Baixa/verifica o ffmpeg.wasm (SHA-256 fixado) na 1a vez; necessario para converter video.
+if exist "%~dp0vendor\core\ffmpeg-core.wasm" goto :vendor_ok
+where py     >nul 2>nul && ( py "%~dp0fetch-vendor.py"     & goto :vendor_ok )
+where python >nul 2>nul && ( python "%~dp0fetch-vendor.py" & goto :vendor_ok )
+:vendor_ok
+
 REM abre o navegador na pagina ja servida
 start "" "%URL%"
 

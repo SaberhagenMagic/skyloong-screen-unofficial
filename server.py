@@ -21,6 +21,7 @@ Tudo o mais e servido como arquivo estatico a partir da pasta deste script.
 Banco: thumbnails.sqlite (ao lado deste arquivo).
 """
 import http.server
+import hashlib
 import sqlite3
 import json
 import os
@@ -40,6 +41,40 @@ STATIC_PAGE = "/skyloong-ui.html"
 STATIC_ALIASES = ("/", "/index.html", STATIC_PAGE)
 MAX_BODY = 32 * 1024 * 1024  # teto p/ corpo de requisicao (upload de video ~ alguns MB)
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1")
+# a pagina so pode carregar scripts/workers/wasm da propria origem e so falar com a propria origem
+# (o proxy /dev/ cuida do teclado) -> nada de CDN, nada de exfiltracao para fora
+CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
+       "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; "
+       "font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; "
+       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+VENDOR_DIR = os.path.join(ROOT, "vendor")
+VENDOR_MANIFEST = os.path.join(ROOT, "vendor-manifest.json")
+_VENDOR_MIME = {".js": "text/javascript; charset=utf-8", ".wasm": "application/wasm"}
+VENDOR_OK = {}  # caminho relativo (ex.: "core/ffmpeg-core.wasm") -> caminho absoluto, SO se o SHA-256 bater
+
+
+def load_vendor():
+    """Confere vendor/ contra vendor-manifest.json; so arquivos com hash valido ficam servíveis."""
+    VENDOR_OK.clear()
+    try:
+        with open(VENDOR_MANIFEST, encoding="utf-8") as f:
+            files = json.load(f)["files"]
+    except Exception:
+        return 0, 0
+    for rel, meta in files.items():
+        path = os.path.join(VENDOR_DIR, *rel.split("/"))
+        if not os.path.isfile(path):
+            continue
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        if h.hexdigest() == meta.get("sha256"):
+            VENDOR_OK[rel] = path
+        else:
+            print("  AVISO   : vendor/%s com hash diferente do manifesto — NAO sera servido" % rel)
+    return len(VENDOR_OK), len(files)
 DB_PATH = os.path.join(ROOT, "thumbnails.sqlite")
 SERIAL_PS1 = os.path.join(ROOT, "serial-ctl.ps1")
 _PORT_RE = re.compile(r"^COM\d{1,3}$", re.IGNORECASE)
@@ -235,6 +270,27 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.path = STATIC_PAGE
         return super().send_head()
 
+    def end_headers(self):
+        if self.path == STATIC_PAGE:
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
+
+    def _vendor(self, path):
+        rel = urllib.parse.unquote(path[len("/vendor/"):])
+        full = VENDOR_OK.get(rel)  # lookup em allowlist: nada de path traversal
+        if not full:
+            return self._json({"error": "nao encontrado (rode: python fetch-vendor.py)"}, 404)
+        size = os.path.getsize(full)
+        self.send_response(200)
+        self.send_header("Content-Type", _VENDOR_MIME.get(os.path.splitext(full)[1], "application/octet-stream"))
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.end_headers()
+        with open(full, "rb") as f:
+            shutil.copyfileobj(f, self.wfile)
+
     def do_HEAD(self):
         if self._guard():
             super().do_HEAD()
@@ -244,6 +300,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path.startswith("/dev/"):
             return self._proxy()
+        if self.path.startswith("/vendor/"):
+            return self._vendor(urllib.parse.urlparse(self.path).path)
         path = urllib.parse.urlparse(self.path).path
         if path == "/api/health":
             return self._json({"ok": True})
@@ -339,6 +397,9 @@ def main():
     print("  ----------------------------------------")
     print("  Pasta   : %s" % ROOT)
     print("  Banco   : %s" % DB_PATH)
+    ok, total = load_vendor()
+    print("  Vendor  : %d/%d arquivos do ffmpeg.wasm verificados%s" % (
+        ok, total, "" if ok == total and total else "  -> rode: python fetch-vendor.py (conversao de video)"))
     print("  Escuta  : %s:%d" % (HOST, PORT))
     print("  Abra    : http://localhost:%d/skyloong-ui.html" % PORT)
     if HOST not in ("127.0.0.1", "localhost", "::1"):

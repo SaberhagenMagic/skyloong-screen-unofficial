@@ -18,3 +18,6 @@ __pycache__/
 
 # config local do Claude Code
 .claude/
+
+# ffmpeg.wasm baixado por fetch-vendor.py (verificado por SHA-256 em vendor-manifest.json)
+vendor/

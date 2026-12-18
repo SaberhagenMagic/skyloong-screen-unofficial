@@ -1,0 +1,50 @@
+{
+  "_doc": "Dependencias de terceiros fixadas por SHA-256 (ffmpeg.wasm). Baixe com: python fetch-vendor.py. Hashes conferidos em unpkg e jsdelivr.",
+  "files": {
+    "core/ffmpeg-core.js": {
+      "url": "https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm/ffmpeg-core.js",
+      "sha256": "c972f5abeafcd5f3949e54edfbdc74a9badb27025809feb1945d468ffbcfb7f1",
+      "size": 114494
+    },
+    "core/ffmpeg-core.wasm": {
+      "url": "https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm/ffmpeg-core.wasm",
+      "sha256": "2390efa7fb66e7e42dbae15427571a5ffc96b829480904c30f471f0a78967f61",
+      "size": 32129114
+    },
+    "ffmpeg/classes.js": {
+      "url": "https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm/classes.js",
+      "sha256": "7a829c898bdbc3a8806652a5502d9101178ce4e988a2c50b3abc1306ce4fc919",
+      "size": 9747
+    },
+    "ffmpeg/const.js": {
+      "url": "https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm/const.js",
+      "sha256": "9e3bc9dd84781c81daf459e2c46eeec815edac35089832681d9a9a0f383060d0",
+      "size": 1016
+    },
+    "ffmpeg/errors.js": {
+      "url": "https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm/errors.js",
+      "sha256": "619310d7ef5fe5fefa0a31927db862b7c291713cfef4d71753fa8aafd18f4db6",
+      "size": 332
+    },
+    "ffmpeg/index.js": {
+      "url": "https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm/index.js",
+      "sha256": "cad19572420f7ead17272082d9582ebaed7f2856e19875542f83daf8d25d3b5d",
+      "size": 58
+    },
+    "ffmpeg/types.js": {
+      "url": "https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm/types.js",
+      "sha256": "72f80e6fd44fcd18b55c9a0deb3bc70b9bb37480cf969045ca4521f5a11300f5",
+      "size": 295
+    },
+    "ffmpeg/utils.js": {
+      "url": "https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm/utils.js",
+      "sha256": "8c2e0e16445f8d3a0acbb812f2c60541a92c88ed0bf9ffe96c52e7fb6c8b1d72",
+      "size": 138
+    },
+    "ffmpeg/worker.js": {
+      "url": "https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm/worker.js",
+      "sha256": "feff0ac937ea225e997e1fae997a74f8b8d572423a526da59eb56624b1f3cde7",
+      "size": 5085
+    }
+  }
+}

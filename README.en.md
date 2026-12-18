@@ -150,10 +150,9 @@ This happened while loading the video conversion engine (ffmpeg.wasm). The `new 
 pointed to a CDN URL that **redirects** to another origin, and the browser **refuses a
 cross-origin redirect on a worker script**.
 
-**Fixed (part 1):** the ffmpeg worker is now always loaded as a **`blob:`** — `fetch()` follows
-the redirect internally and the `Worker` receives a _same-origin_ blob, with no redirect.
-The console first tries the **keyboard's own** files (`/ffmpeg.js` + `/assets/worker-*.js`) and,
-if that fails, falls back to **unpkg with a pinned version**.
+**Fixed (part 1):** ffmpeg is now served from the **same origin** (`/vendor/…`, by `server.py`),
+with no CDN and no redirect — the `Worker` loads normally. Files are pinned by SHA-256 (see
+[How video conversion works](#how-video-conversion-works)).
 
 **Root cause (part 2):** the error mostly shows up when the page is opened via **`file://`**, where
 the browser blocks Workers and cross‑origin imports. **Solution:** run it over **`http://`**
@@ -173,8 +172,9 @@ Python forwards to the keyboard. Without `server.py`, calls go directly (the `DE
 ### Requests fail / "offline"
 - Confirm the **IP** at the top and that you're on the **same network**.
 - Open via **`file://`** or **`http://`** (never `https://`).
-- Video conversion needs **the internet** (it downloads the ffmpeg.wasm core from unpkg) — the
-  rest works **with the local network only**.
+- Video conversion needs the **local ffmpeg.wasm**: run `python fetch-vendor.py` once (`serve.bat`
+  does it automatically on first run; internet is needed only then). After that everything works
+  with the **local network only**.
 
 ### Thumbnails don't show up for old images
 Expected: the device doesn't serve the files back. There's only a preview for images uploaded from
@@ -317,10 +317,12 @@ ffmpeg -i input \
   -c:v mpeg1video -b:v 500k -maxrate 800k -an -f mpeg out.mpeg
 ```
 
-- The `FFmpeg` class (ESM) and the **worker** come from the **keyboard itself** (`/ffmpeg.js`,
-  `/assets/worker-*.js`); fallback to `unpkg @ffmpeg/ffmpeg@0.12.15`.
-- The **core** (`ffmpeg-core.js` + `.wasm`) comes from `unpkg @ffmpeg/core@0.12.6/dist/esm`.
-- Everything is loaded via **`blob:`** to avoid cross‑origin worker blocks.
+- The `FFmpeg` class (ESM), the **worker** and the **core** (`ffmpeg-core.js` + `.wasm`) come from
+  **`vendor/`**, served by `server.py` at `/vendor/…` (same origin). Pinned versions:
+  `@ffmpeg/ffmpeg@0.12.15` and `@ffmpeg/core@0.12.6`. `fetch-vendor.py` downloads everything and
+  **checks the SHA-256** of each file against `vendor-manifest.json` (mismatches are discarded);
+  `server.py` re-verifies at startup and **only serves** what matches. The page has a CSP with
+  `connect-src 'self'`: nothing is loaded from a CDN or from the keyboard.
 - The result (`.mpeg`) is sent to the keyboard via `POST /edit`.
 
 ---
@@ -384,7 +386,9 @@ skyloong/
 ├── skyloong-ui.html      ← the console (the main page)
 ├── server.py             ← local server + SQLite thumbnail API + serial (stdlib)
 ├── serial-ctl.ps1        ← controls the screen over serial (COM), used by server.py
-├── serve.bat             ← starts server.py and opens the browser (recommended)
+├── serve.bat             ← fetches/verifies ffmpeg.wasm, starts server.py and opens the browser (recommended)
+├── fetch-vendor.py       ← downloads ffmpeg.wasm into vendor/ checking SHA-256
+├── vendor-manifest.json  ← pinned URLs + SHA-256 of third-party deps (vendor/ is git-ignored)
 ├── thumbnails.sqlite     ← database generated at runtime (git-ignored)
 ├── README.md             ← Portuguese docs
 ├── README.en.md          ← this document (English)

@@ -702,39 +702,23 @@ RENDER.vid = ()=>{
     t.querySelector('.del').onclick=()=>delFile(name, ()=>RENDER.vid());
   });
 };
-// fetch segue redirects internamente e devolve um blob: same-origin.
-// Worker criado a partir de blob: NÃO sofre o bloqueio "cross-origin redirect of worker script".
-async function blobURL(u, type){
-  const r = await fetch(u);
-  if(!r.ok) throw new Error('fetch '+u+' → '+r.status);
-  return URL.createObjectURL(new Blob([await r.arrayBuffer()], {type}));
-}
+// ffmpeg.wasm vem SOMENTE de /vendor/ (server.py local), com SHA-256 conferido contra
+// vendor-manifest.json. Nada e baixado de CDN nem do teclado em tempo de execucao.
+// Se faltar: python fetch-vendor.py
 async function loadFFmpeg(){
   if(ffmpeg) return ffmpeg;
   if(ffLoading) return ffLoading;
   const stat=(t)=>{const s=document.getElementById('vstatus'); if(s)s.textContent=t;};
   ffLoading = (async()=>{
+    if(!THUMB_BASE) throw new Error('conversão de vídeo precisa do server.py (rode pelo serve.bat)');
     stat('Carregando motor de conversão (ffmpeg.wasm)…');
-    const dev = BASE || location.origin;
-    let FFmpeg, workerURL;
-    // 1) preferir os arquivos do próprio device (os mesmos que a UI de fábrica usa)
-    try{
-      ({F:FFmpeg} = await import(/* @vite-ignore */ dev+'/ffmpeg.js'));
-      workerURL = await blobURL(dev+'/assets/worker-224792ee.js','text/javascript');
-    }catch(e1){
-      // 2) fallback: unpkg (versão fixada; o blob evita o redirect cross-origin do worker)
-      const b='https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm';
-      ({FFmpeg} = await import(/* @vite-ignore */ b+'/index.js'));
-      workerURL = await blobURL(b+'/worker.js','text/javascript');
-    }
+    const v = THUMB_BASE+'/vendor';
+    let FFmpeg;
+    try{ ({FFmpeg} = await import(/* @vite-ignore */ v+'/ffmpeg/index.js')); }
+    catch(e){ throw new Error('ffmpeg.wasm local ausente ou inválido — rode: python fetch-vendor.py'); }
     const ff=new FFmpeg();
     ff.on('progress', ({progress})=>{ const p=document.getElementById('vprog'); if(p){p.classList.remove('hide');p.querySelector('i').style.width=Math.min(100,progress*100).toFixed(0)+'%';} });
-    const core='https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm';
-    await ff.load({
-      classWorkerURL: workerURL,                                     // <- SEMPRE blob: (corrige o erro do worker)
-      coreURL: await blobURL(core+'/ffmpeg-core.js','text/javascript'),
-      wasmURL: await blobURL(core+'/ffmpeg-core.wasm','application/wasm'),
-    });
+    await ff.load({ coreURL: v+'/core/ffmpeg-core.js', wasmURL: v+'/core/ffmpeg-core.wasm' });
     ffmpeg=ff; stat(''); return ff;
   })();
   ffLoading.catch(()=>{ ffLoading=null; });  // libera retry após falha
